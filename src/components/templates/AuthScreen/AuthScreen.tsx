@@ -15,7 +15,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/theme';
-import winterBackground from '@/theme/assets/images/auth/winter-auth.webp';
+import winterBackground from '@/theme/assets/images/auth/winter-gathering.png';
 
 import { Button, Logo } from '@/components/atoms';
 import InputError from '@/components/atoms/InputError';
@@ -23,19 +23,18 @@ import { AuthDivider, GoogleSignInButton } from '@/components/molecules';
 
 import SafeScreen from '../SafeScreen/SafeScreen';
 import AuthArtwork from './AuthArtwork';
+import { AuthSnow, useAuthSnow } from './AuthWinterMotion';
 
 const sky = '#66DDFC';
 const titleInk = '#0A1C3F';
 const mutedInk = '#36527A';
 
-// Keep the village and all the companions in the lower slice of the shared art.
+// Only the sky above the village adapts to the height of the form.
 const artwork = {
-  height: 1727,
-  sceneEnd: 0.96,
-  sceneStart: 0.68,
-  width: 911,
+  height: 1840,
+  sceneStart: 0.62,
+  width: 855,
 };
-const sceneFraction = artwork.sceneEnd - artwork.sceneStart;
 const fullPercent = 100;
 
 function percent(value: number): `${number}%` {
@@ -43,11 +42,9 @@ function percent(value: number): `${number}%` {
 }
 
 const sizes = {
-  buttonHeight: 49,
-  cardBottom: 8,
-  cardGap: 17,
+  buttonHeight: 50,
   cardPadding: 18,
-  compactCardBottom: 6,
+  compactTopPadding: 16,
   fieldGap: 14,
   gutter: 26,
   logoSize: 51,
@@ -56,25 +53,20 @@ const sizes = {
   maxTitle: 32,
   minTitle: 23,
   narrowWidth: 360,
-  registerButtonHeight: 46,
-  registerFieldGap: 8,
-  registerSubmitGap: 12,
-  sceneGap: 5,
-  shortCardGap: 12,
+  registerSubmitGap: 18,
   shortHeight: 720,
-  shortTopPadding: 8,
-  smallCardPadding: 14,
   smallGutter: 16,
   smallLogoSize: 44,
   titleLineHeight: 1.2,
-  titleRatio: 0.073,
-  topPadding: 16,
+  titleRatio: 0.07,
+  topPadding: 24,
 };
 
 const styles = StyleSheet.create({
   authRegion: {
     alignItems: 'center',
-    flexGrow: 1,
+    flexShrink: 0,
+    justifyContent: 'center',
     overflow: 'hidden',
     width: '100%',
   },
@@ -82,22 +74,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 14,
+    marginBottom: 16,
   },
   card: {
     backgroundColor: 'rgba(249, 254, 255, 0.95)',
     borderColor: '#E2F4FC',
     borderRadius: 24,
     borderWidth: 1,
-  },
-  compactBrandRow: {
-    marginBottom: 8,
-  },
-  compactSwitch: {
-    marginTop: 0,
-    paddingTop: 0,
+    marginTop: 18,
+    paddingBottom: 8,
+    paddingHorizontal: sizes.cardPadding,
+    paddingTop: sizes.cardPadding,
   },
   content: {
+    paddingBottom: 8,
     width: '100%',
   },
   forgot: {
@@ -116,10 +106,6 @@ const styles = StyleSheet.create({
   scene: {
     flexShrink: 0,
     overflow: 'hidden',
-  },
-  sceneImage: {
-    height: percent(1 / sceneFraction),
-    top: percent(-artwork.sceneStart / sceneFraction),
   },
   screen: {
     backgroundColor: sky,
@@ -154,7 +140,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
     minHeight: 44,
     paddingHorizontal: 4,
-    paddingTop: 4,
   },
   title: {
     color: titleInk,
@@ -188,6 +173,7 @@ export default function AuthScreen({
   const { components, fonts, layout } = useTheme();
   const { height, width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const showSnow = useAuthSnow();
   const contentWidth = Math.min(
     width - insets.left - insets.right,
     sizes.maxContentWidth,
@@ -198,17 +184,14 @@ export default function AuthScreen({
   const compact = registering || short;
   const narrow = contentWidth < sizes.narrowWidth;
   const gutter = narrow ? sizes.smallGutter : sizes.gutter;
-  const cardPadding =
-    compact || narrow ? sizes.smallCardPadding : sizes.cardPadding;
-  const sceneHeight =
-    (artworkWidth * artwork.height * sceneFraction) / artwork.width;
+  const artworkHeight = (artworkWidth * artwork.height) / artwork.width;
+  const sceneHeight = artworkHeight * (1 - artwork.sceneStart);
+  // Reserve a preview of the village on tall screens. Longer forms grow and scroll.
+  const minFormHeight = Math.max(0, height - insets.bottom - sceneHeight / 2);
   const titleSize = Math.min(
     sizes.maxTitle,
     Math.max(sizes.minTitle, contentWidth * sizes.titleRatio),
   );
-  const buttonHeight = registering
-    ? sizes.registerButtonHeight
-    : sizes.buttonHeight;
   const busy = submitting || googleBusy;
 
   return (
@@ -223,14 +206,16 @@ export default function AuthScreen({
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.authRegion}>
+          <View style={[styles.authRegion, { minHeight: minFormHeight }]}>
             <View
+              accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
               pointerEvents="none"
               style={styles.skyBackdrop}
             >
               <Image
                 accessible={false}
+                fadeDuration={0}
                 resizeMode="stretch"
                 source={winterBackground}
                 style={[styles.image, styles.skyImage, { width: artworkWidth }]}
@@ -241,22 +226,19 @@ export default function AuthScreen({
                 styles.content,
                 {
                   maxWidth: contentWidth,
-                  paddingBottom: sizes.sceneGap,
                   paddingHorizontal: gutter,
                   paddingTop:
                     insets.top +
-                    (compact ? sizes.shortTopPadding : sizes.topPadding),
+                    (compact ? sizes.compactTopPadding : sizes.topPadding),
                 },
               ]}
             >
-              <View
-                style={[styles.brandRow, compact && styles.compactBrandRow]}
-              >
+              <View style={styles.brandRow}>
                 <Logo
                   size={
                     compact || narrow ? sizes.smallLogoSize : sizes.logoSize
                   }
-                  variant="winter"
+                  variant="brand"
                 />
                 <AuthArtwork compact={compact || narrow} />
               </View>
@@ -278,28 +260,8 @@ export default function AuthScreen({
                   ? 'Bắt đầu hành trình học tiếng Trung của bạn.'
                   : 'Đăng nhập để tiếp tục học tiếng Trung.'}
               </Text>
-              <View
-                style={[
-                  styles.card,
-                  {
-                    marginTop: compact ? sizes.shortCardGap : sizes.cardGap,
-                    paddingBottom: compact
-                      ? sizes.compactCardBottom
-                      : sizes.cardBottom,
-                    paddingHorizontal: cardPadding,
-                    paddingTop: cardPadding,
-                  },
-                ]}
-              >
-                <View
-                  style={{
-                    rowGap: registering
-                      ? sizes.registerFieldGap
-                      : sizes.fieldGap,
-                  }}
-                >
-                  {children}
-                </View>
+              <View style={styles.card}>
+                <View style={{ rowGap: sizes.fieldGap }}>{children}</View>
                 <InputError message={error} />
                 {onForgotPassword ? (
                   <TouchableOpacity
@@ -325,7 +287,7 @@ export default function AuthScreen({
                     {
                       borderRadius: 12,
                       marginTop: registering ? sizes.registerSubmitGap : 0,
-                      minHeight: buttonHeight,
+                      minHeight: sizes.buttonHeight,
                     },
                   ]}
                   title={registering ? 'Đăng ký' : 'Đăng nhập'}
@@ -335,7 +297,7 @@ export default function AuthScreen({
                 <GoogleSignInButton
                   disabled={busy}
                   loading={googleBusy}
-                  minHeight={buttonHeight}
+                  minHeight={sizes.buttonHeight}
                   onPress={onGoogle}
                   style={styles.google}
                 />
@@ -343,7 +305,7 @@ export default function AuthScreen({
                   accessibilityRole="link"
                   disabled={busy}
                   onPress={onSwitch}
-                  style={[styles.switchMode, compact && styles.compactSwitch]}
+                  style={styles.switchMode}
                 >
                   <Text
                     style={[
@@ -361,6 +323,7 @@ export default function AuthScreen({
             </View>
           </View>
           <View
+            accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants"
             pointerEvents="none"
             style={[
@@ -374,12 +337,20 @@ export default function AuthScreen({
           >
             <Image
               accessible={false}
+              fadeDuration={0}
               resizeMode="contain"
               source={winterBackground}
-              style={[styles.image, styles.sceneImage]}
+              style={[
+                styles.image,
+                {
+                  height: artworkHeight,
+                  top: -artworkHeight * artwork.sceneStart,
+                },
+              ]}
             />
           </View>
         </ScrollView>
+        {showSnow ? <AuthSnow /> : undefined}
       </KeyboardAvoidingView>
     </SafeScreen>
   );

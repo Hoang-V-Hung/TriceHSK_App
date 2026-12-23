@@ -1,0 +1,244 @@
+import { profileName } from '@/services/auth/displayName';
+// @refresh reset
+import { useIsFocused } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useRef, useState } from 'react';
+import { View } from 'react-native';
+
+import { Paths } from '@/navigation/paths';
+import { useTabLeaveGuard } from '@/navigation/tabLeaveGuard';
+import type { RootTabParamList } from '@/navigation/types';
+import { useScreenBackHandler } from '@/navigation/useScreenBackHandler';
+
+import { IllustratedTabHeader } from '@/components/molecules/IllustratedTabHeader';
+import { usePetOverview } from '@/screens/Companion/useGarden';
+import { useHideCompanion } from '@/screens/Companion/visibility';
+
+import { AUTH_QUERY_KEYS, useProfile } from '@/services/auth/useAuth';
+import { AppAlert } from '@/services/feedback/appAlert';
+import {
+  PK_HISTORY_QUERY_KEYS,
+  type PkHistoryPage,
+  usePkHistory,
+} from '@/services/game/pkHistory';
+import { usePkGame } from '@/services/game/usePkGame';
+
+import { GameBattleView } from './Battle';
+import { GameArt } from './components/GameArt';
+import { GameMatchCard } from './components/GameMatchCard';
+import { GameRules } from './components/GameRules';
+import { GameScreen, PlayerCard } from './components/GameUI';
+import { LeaderboardView } from './components/LeaderboardView';
+import { PkHistory } from './components/PkHistory';
+import { GameMatchingView } from './Matching';
+
+type GameParameters = NonNullable<RootTabParamList[Paths.Game]>;
+type GameProps = {
+  readonly navigation?: { setParams: (parameters: GameParameters) => void };
+  readonly route?: { params?: GameParameters };
+  readonly targetView?: GameView;
+};
+type GameView = NonNullable<GameParameters['targetView']>;
+
+export function GameContent({
+  navigation = undefined,
+  route = undefined,
+  targetView: propertyTargetView = undefined,
+}: GameProps) {
+  const isFocused = useIsFocused();
+  const queryClient = useQueryClient();
+  const [matchAttempt, setMatchAttempt] = useState(0);
+  const leavingDialog = useRef(false);
+
+  // Lấy targetView và timestamp từ route params hoặc props
+  const currentTargetView = route?.params?.targetView ?? propertyTargetView;
+  const currentTimestamp = route?.params?.timestamp;
+  const currentKey = currentTargetView
+    ? `${currentTargetView}_${currentTimestamp ?? 0}`
+    : undefined;
+
+  const [screen, setScreen] = useState<{ key?: string; view: GameView }>({
+    key: currentKey,
+    view: currentTargetView ?? 'main',
+  });
+  // A new tab navigation may open the leaderboard directly from Home.
+  if (screen.key !== currentKey) {
+    setScreen({ key: currentKey, view: currentTargetView ?? 'main' });
+  }
+  const viewState = screen.view;
+  const inBattle = viewState === 'matching' || viewState === 'battle';
+  useHideCompanion(Paths.Game, inBattle ? 'timed' : viewState !== 'main');
+  if (!isFocused && inBattle && screen.key === currentKey) {
+    setScreen({ key: currentKey, view: 'main' });
+  }
+
+  const profileQuery = useProfile();
+  const profile = profileQuery.data;
+  const { data: garden } = usePetOverview(1, isFocused && viewState === 'main');
+  const [historyPage, setHistoryPage] = useState(1);
+  const history = usePkHistory(
+    profile?.id,
+    historyPage,
+    isFocused && viewState === 'main',
+  );
+
+  const firstHistoryPage = queryClient.getQueryData<PkHistoryPage>([
+    ...PK_HISTORY_QUERY_KEYS.user(profile?.id),
+    1,
+  ]);
+  const totalHistoryPages = Math.max(
+    1,
+    history.data?.totalPages ?? firstHistoryPage?.totalPages ?? historyPage,
+  );
+  if (history.data && historyPage > totalHistoryPages)
+    setHistoryPage(totalHistoryPages);
+
+  const setViewState = useCallback(
+    (newView: GameView) => {
+      setScreen({ key: currentKey, view: newView });
+      if (newView === 'main') {
+        navigation?.setParams({ targetView: 'main', timestamp: Date.now() });
+      }
+    },
+    [currentKey, navigation],
+  );
+
+  const {
+    answer: handleAnswer,
+    ready: handleReady,
+    state,
+  } = usePkGame(
+    isFocused && inBattle,
+    profile?.id,
+    profile?.currentHskLevel ?? 1,
+    matchAttempt,
+  );
+  const handleSearch = () => {
+    setMatchAttempt((value) => value + 1);
+    setViewState('matching');
+  };
+
+  const handleBattleComplete = async () => {
+    setHistoryPage(1);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: AUTH_QUERY_KEYS.profile }),
+      queryClient.invalidateQueries({ queryKey: ['leaderboard'] }),
+      queryClient.invalidateQueries({ queryKey: ['pets'] }),
+      queryClient.invalidateQueries({
+        queryKey: PK_HISTORY_QUERY_KEYS.user(profile?.id),
+      }),
+    ]);
+  };
+
+  // Cập nhật Lịch sử thi đấu và BXH khi hoàn thành trận PK trở về sảnh
+  const handleReturnToLobby = () => {
+    setViewState('main');
+  };
+
+  const confirmLeaveBattle = useCallback(
+    (proceed?: () => void) => {
+      if (leavingDialog.current) return;
+      leavingDialog.current = true;
+      const dismiss = () => {
+        leavingDialog.current = false;
+      };
+      AppAlert.confirm(
+        'Rời trận PK',
+        'Rời trận đang đấu sẽ được tính là đầu hàng.',
+        [
+          { onPress: dismiss, style: 'cancel', text: 'Tiếp tục đấu' },
+          {
+            onPress: () => {
+              dismiss();
+              setViewState('main');
+              proceed?.();
+            },
+            style: 'destructive',
+            text: 'Rời trận',
+          },
+        ],
+        { cancelable: true, onDismiss: dismiss },
+      );
+    },
+    [setViewState],
+  );
+
+  useTabLeaveGuard(confirmLeaveBattle, inBattle && state.phase === 'playing');
+  useScreenBackHandler(() => {
+    if (inBattle && state.phase === 'playing') confirmLeaveBattle();
+    else setViewState('main');
+    return true;
+  }, viewState !== 'main');
+
+  if (inBattle) {
+    return state.phase === 'playing' || state.phase === 'finished' ? (
+      <GameBattleView
+        onAnswer={handleAnswer}
+        onComplete={handleBattleComplete}
+        onExit={handleReturnToLobby}
+        onForfeit={confirmLeaveBattle}
+        onPlayAgain={handleSearch}
+        profile={profile}
+        state={state}
+      />
+    ) : (
+      <GameMatchingView
+        onCancel={handleReturnToLobby}
+        onReady={handleReady}
+        profileQuery={profileQuery}
+        state={state}
+      />
+    );
+  }
+  if (viewState === 'rules')
+    return (
+      <GameRules
+        level={profile?.currentHskLevel ?? 1}
+        onBack={handleReturnToLobby}
+      />
+    );
+  const player = {
+    level: profile?.level ?? 1,
+    name: profileName(profile, 'Người chơi'),
+    photoUrl: profile?.photo?.path,
+  };
+  if (viewState === 'leaderboard')
+    return (
+      <LeaderboardView
+        active={isFocused}
+        onBack={handleReturnToLobby}
+        player={player}
+        userId={profile?.id}
+      />
+    );
+  return (
+    <GameScreen>
+      <IllustratedTabHeader
+        subtitle="Thử thách tiếng Trung cùng bạn bè"
+        title={'Game PK\n(1 vs 1)'}
+      >
+        <GameArt name="controller" />
+      </IllustratedTabHeader>
+      <View style={{ gap: 10, paddingHorizontal: 11 }}>
+        <PlayerCard player={{ ...player, spiritStones: garden?.balance }} />
+        <GameMatchCard
+          onRules={() => {
+            setViewState('rules');
+          }}
+          onSearch={handleSearch}
+        />
+        <PkHistory
+          history={history}
+          onLeaderboard={() => {
+            setViewState('leaderboard');
+          }}
+          onPage={setHistoryPage}
+          page={historyPage}
+          totalPages={totalHistoryPages}
+        />
+      </View>
+    </GameScreen>
+  );
+}
+
+export default GameContent;

@@ -5,13 +5,9 @@ import type { useAuthForm } from '@/hooks/useAuthForm';
 import { InputField } from '@/components/molecules';
 
 const styles = StyleSheet.create({
-  compactField: {
-    minHeight: 44,
-  },
   field: {
     backgroundColor: '#DFF1FC',
     borderRadius: 12,
-    minHeight: 48,
   },
 });
 
@@ -27,12 +23,8 @@ export function AuthFields({ busy, field, mode, onSubmit }: Props) {
   const common = {
     autoCapitalize: 'none',
     autoCorrect: false,
-    compact: registering,
     editable: !busy,
-    style: StyleSheet.compose(
-      styles.field,
-      registering ? styles.compactField : undefined,
-    ),
+    style: styles.field,
   } as const;
   const submit = { onSubmitEditing: onSubmit, returnKeyType: 'done' } as const;
   return (
